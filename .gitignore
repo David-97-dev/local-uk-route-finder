@@ -1,0 +1,15 @@
+# Downloaded programs and map data (recreate with ./setup.sh)
+*.jar
+*.osm.pbf
+*.md5
+*.tar.bz2
+*.jsonl.zst
+graphhopper/graph-cache*/
+photon/photon_data/
+photon/uk/
+photon/dl/
+
+# Runtime
+*.log
+__pycache__/
+.DS_Store
