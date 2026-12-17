@@ -1,0 +1,31 @@
+// "Fun" driving: a blend of twisty roads, quiet rural B roads and minor roads,
+// and scenery (national parks, National Landscapes and National Scenic Areas).
+// Applied on top of car.json. Every factor is a penalty (0..1), so roads that
+// tick every box keep their full value and the rest are made less attractive.
+// Tweak the numbers here, or send a custom_model with a request to try changes
+// without re-importing (per-request values must also stay between 0 and 1).
+{
+  "distance_influence": 40,
+  "priority": [
+    // Road type: B roads and minor roads are the fun ones.
+    { "if": "road_class == MOTORWAY", "multiply_by": "0.15" },
+    { "else_if": "road_class == TRUNK", "multiply_by": "0.35" },
+    { "else_if": "road_class == PRIMARY", "multiply_by": "0.7" },
+    { "else_if": "road_class == RESIDENTIAL || road_class == LIVING_STREET || road_class == SERVICE", "multiply_by": "0.4" },
+    { "else_if": "road_class == TRACK", "multiply_by": "0.05" },
+
+    // No dirt tracks or cobbles.
+    { "if": "surface == UNPAVED || surface == COMPACTED || surface == FINE_GRAVEL || surface == GRAVEL || surface == GROUND || surface == DIRT || surface == GRASS || surface == SAND", "multiply_by": "0.05" },
+    { "else_if": "surface == COBBLESTONE", "multiply_by": "0.5" },
+
+    // Stay out of towns.
+    { "if": "urban_density != RURAL", "multiply_by": "0.6" },
+
+    // Bends: curvature is straight-line distance / road length, so 1 is dead straight.
+    { "if": "curvature >= 0.98", "multiply_by": "0.55" },
+    { "else_if": "curvature >= 0.9", "multiply_by": "0.8" },
+
+    // Scenery.
+    { "if": "!in_scenic", "multiply_by": "0.6" }
+  ]
+}

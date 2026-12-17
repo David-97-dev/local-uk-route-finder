@@ -25,7 +25,7 @@ fi
 
 trap '[ -n "$PIDS" ] && kill $PIDS 2>/dev/null; exit 0' INT TERM
 
-echo "Waiting for backends (the first UK start imports the map: about 10-20 minutes)"
+echo "Waiting for backends (a first UK start, or one after a routing change, rebuilds the map: a few minutes)"
 for i in $(seq 1 2400); do
   if up http://127.0.0.1:8989/health && up "http://127.0.0.1:2322/api?q=a&limit=1"; then break; fi
   sleep 1
