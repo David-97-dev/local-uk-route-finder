@@ -5,7 +5,7 @@
 #   ./setup.sh           UK data (about 3.3 GB download)
 #   ./setup.sh andorra   small Andorra test data only (a few MB)
 #
-# Needs: Java 17+, curl, zstd (brew install zstd), python3.
+# Needs: Java 17+, curl, zstd and osmium (brew install zstd osmium-tool), python3.
 set -e
 cd "$(dirname "$0")"
 
@@ -36,6 +36,14 @@ echo "Photon:"
  check_md5 photon-db-andorra-1.0-latest.tar.bz2
  [ -d photon_data ] || tar xjf photon-db-andorra-1.0-latest.tar.bz2)
 
+# The fun profile needs custom_areas/scenic.geojson. Andorra has no UK scenery,
+# so it gets a tiny placeholder until the UK step builds the real one.
+SCENIC=graphhopper/custom_areas/scenic.geojson
+if [ ! -s "$SCENIC" ]; then
+  mkdir -p graphhopper/custom_areas
+  echo '{"type":"FeatureCollection","features":[{"type":"Feature","id":"scenic","properties":{"id":"scenic"},"geometry":{"type":"Polygon","coordinates":[[[0,0],[0.001,0],[0.001,0.001],[0,0]]]}}]}' > "$SCENIC"
+fi
+
 [ "$1" = "andorra" ] && { echo "Andorra data ready. Run: ./start-all.sh andorra"; exit 0; }
 
 echo "UK road map for GraphHopper:"
@@ -43,6 +51,20 @@ echo "UK road map for GraphHopper:"
  fetch https://download.geofabrik.de/europe/united-kingdom-latest.osm.pbf
  fetch https://download.geofabrik.de/europe/united-kingdom-latest.osm.pbf.md5
  check_md5 united-kingdom-latest.osm.pbf)
+
+echo "UK scenic areas for the fun profile (national parks, National Landscapes):"
+(cd graphhopper
+ if [ -s custom_areas/scenic.geojson ] && [ custom_areas/scenic.geojson -nt united-kingdom-latest.osm.pbf ] \
+    && [ "$(wc -c < custom_areas/scenic.geojson)" -gt 1000 ]; then
+   echo "  have custom_areas/scenic.geojson"
+ else
+   T=$(mktemp -d)
+   osmium tags-filter united-kingdom-latest.osm.pbf r/boundary=national_park,protected_area -o "$T/p.pbf"
+   osmium export "$T/p.pbf" -f geojsonseq --geometry-types=polygon -o "$T/p.geojsonseq"
+   python3 make_scenic_area.py "$T/p.geojsonseq" custom_areas/scenic.geojson
+   rm -rf "$T"
+   echo "  (delete graphhopper/graph-cache-uk so the next start re-imports with the new areas)"
+ fi)
 
 echo "UK places for Photon:"
 (cd photon
@@ -62,4 +84,4 @@ echo "UK places for Photon:"
  fi)
 
 echo
-echo "Done. Run ./start-all.sh (the first start imports the UK road network: about 10-20 minutes)."
+echo "Done. Run ./start-all.sh (the first start imports the UK road network: a few minutes)."

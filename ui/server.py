@@ -56,6 +56,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def end_headers(self):
+        # Make the browser re-check the page files every time, so edits to
+        # index.html / app.js show up on a normal reload.
+        self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+
     def log_message(self, fmt, *args):
         sys.stderr.write("[ui] " + (fmt % args) + "\n")
 

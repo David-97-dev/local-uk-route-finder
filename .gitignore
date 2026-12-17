@@ -5,6 +5,7 @@
 *.tar.bz2
 *.jsonl.zst
 graphhopper/graph-cache*/
+graphhopper/custom_areas/scenic.geojson
 photon/photon_data/
 photon/uk/
 photon/dl/

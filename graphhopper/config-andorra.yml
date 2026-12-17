@@ -36,6 +36,10 @@ graphhopper:
 #     for more advanced turn costs see avoid_turns.json
      custom_model_files: [car.json]
 
+   # Twisty, rural, scenic. See custom_models/fun.json.
+   - name: fun
+     custom_model_files: [car.json, fun.json]
+
 #   You can use the following in-built profiles. After you start GraphHopper it will print which encoded values you'll have to add to graph.encoded_values in this config file.
 #
 #    - name: foot
@@ -74,7 +78,7 @@ graphhopper:
 #   See ./core/src/main/resources/com/graphhopper/custom_models and let us know if you customize them, improve them or create new onces!
 #   Also there is the curvature.json custom model which might be useful for a motorcyle profile or the opposite for a truck profile.
 #   Then specify a folder where to find your own custom model files:
-#  custom_models.directory: custom_models
+  custom_models.directory: custom_models
 
 
   # Speed mode:
@@ -95,7 +99,9 @@ graphhopper:
   # profile for which an LM profile exists. Important: This only will give correct routing results if the weights
   # calculated for the profile are equal or larger (for every edge) than those calculated for the profile that was used
   # for the preparation (`my_other_profile`)
-  profiles_lm: []
+  # fun uses hybrid mode so its weights can be tuned per request without a re-import.
+  profiles_lm:
+    - profile: fun
 
 
   #### Encoded Values ####
@@ -107,7 +113,7 @@ graphhopper:
   #   country,curvature,average_slope,max_slope,car_temporal_access,bike_temporal_access,foot_temporal_access
   # Private roads are blocked by default to disable this you can specify (also applies to other access encoded values like bike_access):
   #   car_access|block_private=false
-  graph.encoded_values: car_access, car_average_speed, road_access
+  graph.encoded_values: car_access, car_average_speed, road_access, road_class, surface, curvature, urban_density
 
   #### Speed, hybrid and flexible mode ####
 
@@ -168,13 +174,15 @@ graphhopper:
 
   # This feature allows classifying roads into 'rural', 'residential' and 'city' areas (encoded value 'urban_density')
   # Use 1 or more threads to enable the feature
-  # graph.urban_density.threads: 8
+  graph.urban_density.threads: 4
   # Use higher/lower sensitivities if too little/many roads fall into the according categories.
   # Using smaller radii will speed up the classification, but only change these values if you know what you are doing.
   # If you do not need the (rather slow) city classification set city_radius to zero.
   # graph.urban_density.residential_radius: 400
   # graph.urban_density.residential_sensitivity: 6000
   # graph.urban_density.city_radius: 1500
+  # City classification is slow and "not rural" is all fun.json needs.
+  graph.urban_density.city_radius: 0
   # graph.urban_density.city_sensitivity: 1000
 
 
@@ -229,7 +237,8 @@ graphhopper:
   # GraphHopper reads GeoJSON polygon files including their properties from this directory and makes them available
   # to all tag parsers and custom models. All GeoJSON Features require to have the "id" property.
   # Country borders are included automatically (see countries.geojson).
-  # custom_areas.directory: path/to/custom_areas
+  # scenic.geojson (id "scenic") is built by make_scenic_area.py; fun.json uses it as in_scenic.
+  custom_areas.directory: custom_areas
 
 
   #### Country Rules ####

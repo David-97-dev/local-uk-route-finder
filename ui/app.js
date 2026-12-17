@@ -12,7 +12,6 @@ L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
 
 const COLORS = { from: "#1a7f37", to: "#cf222e" };
 const points = { from: null, to: null }; // { lat, lon, label, marker }
-let routeLine = null;
 let routeSeq = 0;
 
 const resultEl = document.getElementById("result");
@@ -185,42 +184,113 @@ document.querySelectorAll(".field").forEach(field => {
 
 // ---------- routing ----------
 
+// Two ways to drive. "fun" is set up in graphhopper/custom_models/fun.json and
+// uses hybrid mode (LM), so it needs ch.disable=true.
+const MODES = {
+  fast: { label: "Fast", color: "#0969da", query: "profile=car" },
+  fun: { label: "Fun", color: "#bf3989", query: "profile=fun&ch.disable=true" },
+};
+let routes = {}; // mode -> { path, latlngs, line }
+let selected = "fast";
+
+function clearRoutes() {
+  Object.values(routes).forEach(r => r.line && map.removeLayer(r.line));
+  routes = {};
+}
+
+async function fetchRoute(mode, from, to) {
+  const url = `/api/route?point=${from.lat},${from.lon}&point=${to.lat},${to.lon}&${MODES[mode].query}&instructions=false&elevation=false`;
+  const data = await getJson(url);
+  const path = data.paths[0];
+  return { path, latlngs: decodePolyline(path.points, path.points_encoded_multiplier || 1e5) };
+}
+
+function drawRoutes() {
+  Object.entries(routes).forEach(([mode, r]) => {
+    if (r.line) map.removeLayer(r.line);
+    if (!r.latlngs) return;
+    const on = mode === selected;
+    r.line = L.polyline(r.latlngs, { color: MODES[mode].color, weight: on ? 6 : 4, opacity: on ? 0.9 : 0.45 }).addTo(map);
+    r.line.on("click", e => { L.DomEvent.stopPropagation(e); selectRoute(mode); });
+  });
+  routes[selected]?.line?.bringToFront();
+}
+
+// Fast/Fun toggle under the search boxes. It works before a route exists too:
+// the choice is remembered and that route is highlighted when it arrives.
+const toggleButtons = document.querySelectorAll(".toggle button");
+function syncToggle() {
+  toggleButtons.forEach(b => b.setAttribute("aria-checked", String(b.dataset.mode === selected)));
+}
+toggleButtons.forEach(b => (b.onclick = () => selectRoute(b.dataset.mode)));
+
+function selectRoute(mode) {
+  selected = mode;
+  syncToggle();
+  if (!Object.keys(routes).length) return; // no route yet
+  drawRoutes();
+  renderResult();
+  if (routes[mode]?.latlngs) map.fitBounds(L.latLngBounds(routes[mode].latlngs), { padding: [40, 40] });
+}
+
+function delta(mode) {
+  const a = routes[mode]?.path, b = routes.fast?.path;
+  if (mode === "fast" || !a || !b) return "";
+  if (a.points === b.points) return "Same as fast";
+  const min = Math.round((a.time - b.time) / 60000);
+  return min > 0 ? `+${formatTime(a.time - b.time)}` : min < 0 ? `−${formatTime(b.time - a.time)}` : "Same time";
+}
+
+function renderResult() {
+  const cards = Object.keys(MODES).map(mode => {
+    const r = routes[mode];
+    const body = r?.error
+      ? `<div class="k">${escapeHtml(r.error)}</div>`
+      : r?.path
+        ? `<div class="v">${formatTime(r.path.time)}</div><div class="k">${formatDistance(r.path.distance)}${delta(mode) ? " · " + delta(mode) : ""}</div>`
+        : `<div class="k">Routing…</div>`;
+    return `<button type="button" class="mode ${mode === selected ? "on" : ""}" data-mode="${mode}" style="--c:${MODES[mode].color}">
+      <div class="name">${MODES[mode].label}</div>${body}</button>`;
+  }).join("");
+
+  const r = routes[selected];
+  const encoded = r?.path?.points;
+  resultEl.innerHTML = `
+    <div class="modes">${cards}</div>
+    ${encoded ? `
+      <label for="poly" style="font-size:12px;font-weight:600">${MODES[selected].label} route: encoded polyline (Google format)</label>
+      <textarea id="poly" readonly>${escapeHtml(encoded)}</textarea>
+      <div class="row"><button id="copy" type="button">Copy polyline</button></div>
+      <p class="hint">Fun prefers twisty, rural B roads and minor roads through national parks and National Landscapes. Decode the polyline with <code>google.maps.geometry.encoding.decodePath()</code>.</p>` : ""}`;
+  resultEl.querySelectorAll(".mode").forEach(b => (b.onclick = () => selectRoute(b.dataset.mode)));
+  const copy = document.getElementById("copy");
+  if (copy) copy.onclick = async e => {
+    await navigator.clipboard.writeText(encoded);
+    e.target.textContent = "Copied ✓";
+    setTimeout(() => (e.target.textContent = "Copy polyline"), 1500);
+  };
+}
+
 async function updateRoute() {
   const { from, to } = points;
   if (!from || !to) return;
   const my = ++routeSeq;
-  const url = `/api/route?point=${from.lat},${from.lon}&point=${to.lat},${to.lon}&profile=car&instructions=false&elevation=false`;
-  resultEl.innerHTML = `<p class="hint">Routing…</p>`;
-  try {
-    const data = await getJson(url);
+  clearRoutes();
+  routes = { fast: {}, fun: {} };
+  renderResult();
+  let fitted = false;
+  await Promise.all(Object.keys(MODES).map(async mode => {
+    let r;
+    try { r = await fetchRoute(mode, from, to); } catch (err) { r = { error: err.message }; }
     if (my !== routeSeq) return;
-    const path = data.paths[0];
-    const encoded = path.points;
-    const latlngs = decodePolyline(encoded, path.points_encoded_multiplier || 1e5);
-
-    if (routeLine) map.removeLayer(routeLine);
-    routeLine = L.polyline(latlngs, { color: "#0969da", weight: 6, opacity: 0.85 }).addTo(map);
-    map.fitBounds(routeLine.getBounds(), { padding: [40, 40] });
-
-    resultEl.innerHTML = `
-      <div class="stats">
-        <div class="stat"><div class="v">${formatDistance(path.distance)}</div><div class="k">Distance</div></div>
-        <div class="stat"><div class="v">${formatTime(path.time)}</div><div class="k">Drive time</div></div>
-        <div class="stat"><div class="v">${latlngs.length}</div><div class="k">Points</div></div>
-      </div>
-      <label for="poly" style="font-size:12px;font-weight:600">Encoded polyline (Google format)</label>
-      <textarea id="poly" readonly>${escapeHtml(encoded)}</textarea>
-      <div class="row"><button id="copy" type="button">Copy polyline</button></div>
-      <p class="hint">Decode with <code>google.maps.geometry.encoding.decodePath()</code> to draw it on a Google map.</p>`;
-    document.getElementById("copy").onclick = async e => {
-      await navigator.clipboard.writeText(encoded);
-      e.target.textContent = "Copied ✓";
-      setTimeout(() => (e.target.textContent = "Copy polyline"), 1500);
-    };
-  } catch (err) {
-    if (my !== routeSeq) return;
-    if (routeLine) { map.removeLayer(routeLine); routeLine = null; }
-    resultEl.innerHTML = `<div class="error">${escapeHtml(err.message)}</div>`;
+    routes[mode] = r;
+    drawRoutes();
+    if (r.path && !fitted) { map.fitBounds(L.latLngBounds(r.latlngs), { padding: [40, 40] }); fitted = true; }
+    renderResult();
+  }));
+  if (my === routeSeq) {
+    const all = Object.values(routes).filter(r => r.latlngs).flatMap(r => r.latlngs);
+    if (all.length) map.fitBounds(L.latLngBounds(all), { padding: [40, 40] });
   }
 }
 
@@ -235,7 +305,7 @@ document.getElementById("swap").onclick = () => {
 
 document.getElementById("clear").onclick = () => {
   clearPoint("from"); clearPoint("to");
-  if (routeLine) { map.removeLayer(routeLine); routeLine = null; }
+  clearRoutes();
   routeSeq++;
   resultEl.innerHTML = `<p class="hint">Pick two places to get a route. You can drag the markers afterwards.</p>`;
   map.setView(START.center, START.zoom);
